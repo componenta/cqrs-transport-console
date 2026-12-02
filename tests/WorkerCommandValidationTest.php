@@ -6,6 +6,7 @@ use Componenta\CQRS\App\Command\Transport\Console\WorkerCommand;
 use Componenta\CQRS\Command\CommandBusInterface;
 use Componenta\CQRS\Command\Transport\CommandSerializerInterface;
 use Componenta\CQRS\Command\Transport\OperationContextSerializerInterface;
+use Componenta\CQRS\Command\Transport\TransportInterface;
 use Componenta\CQRS\Command\Transport\TransportRegistryInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -77,4 +78,22 @@ it('reports an unregistered transport without trying to resolve or poll it', fun
     ));
     expect($tester->execute(['transport' => 'missing']))->toBe(Command::FAILURE)
         ->and($tester->getDisplay())->toContain("Transport 'missing' is not registered");
+});
+
+it('accepts zero-padded decimal options within the supported range', function (): void {
+    $transport = $this->createMock(TransportInterface::class);
+    $transport->expects($this->never())->method('get');
+    $registry = $this->createStub(TransportRegistryInterface::class);
+    $registry->method('has')->willReturn(true);
+    $registry->method('get')->willReturn($transport);
+    $tester = new CommandTester(new WorkerCommand(
+        $this->createStub(CommandBusInterface::class),
+        $this->createStub(CommandSerializerInterface::class),
+        $this->createStub(OperationContextSerializerInterface::class),
+        $registry,
+    ));
+
+    expect($tester->execute(['--sleep' => '002', '--limit' => '000', '--time-limit' => '003']))
+        ->toBe(Command::SUCCESS)
+        ->and($tester->getDisplay())->toContain('Time limit: 3 seconds', 'Limit reached: 0 commands');
 });

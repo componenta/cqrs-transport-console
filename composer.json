@@ -4,11 +4,13 @@
     "type": "library",
     "license": "MIT",
     "require": {
-        "php": ">=8.4",
-        "componenta/app-console": "^5.0",
-        "componenta/config": "^3.0.0",
-        "componenta/cqrs": "^4.0",
-        "componenta/cqrs-transport": "^5.0",
+        "php": "^8.5.13",
+        "php-64bit": "*",
+        "ext-filter": "*",
+        "componenta/app-console": "^6.0",
+        "componenta/config": "^4.0",
+        "componenta/cqrs": "^5.0",
+        "componenta/cqrs-transport": "^5.1",
         "psr/log": "^3.0",
         "symfony/console": "^7.4 || ^8.0"
     },

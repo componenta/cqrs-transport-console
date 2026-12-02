@@ -99,6 +99,19 @@ it('uses the monotonic runtime clock before a zero time limit exits', function (
         ->and($tester->getDisplay())->toContain('Time limit reached: 0 seconds');
 });
 
+it('reports an unavailable monotonic clock when a time limit is set', function (array $readings): void {
+    WorkerMonotonicClockProbe::$readings = $readings;
+    try {
+        expect(fn () => compatibilityWorkerTester()->execute(['--time-limit' => '0']))
+            ->toThrow(RuntimeException::class, 'Unable to read the monotonic worker clock.');
+    } finally {
+        WorkerMonotonicClockProbe::$readings = null;
+    }
+})->with([
+    'startup reading' => [[false, [100, 0]]],
+    'elapsed reading' => [[[100, 0], false]],
+]);
+
 it('processes a delivery through the injected command metadata provider without a handler map', function (): void {
     $envelope = new Envelope('producer-id', stdClass::class, '{}');
     $transport = new class ($envelope) implements TransportInterface {

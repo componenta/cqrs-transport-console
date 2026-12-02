@@ -1,6 +1,6 @@
 # Componenta CQRS Transport Console
 
-Symfony Console worker command for `componenta/cqrs-transport` v5 and Componenta App Console 5 / Config 3.
+Symfony Console worker command for Componenta App Console 6, Config 4, CQRS 5 and CQRS Transport 5.1. Requires 64-bit PHP 8.5.13 or newer in the PHP 8 line with the Filter extension. The supported Symfony Console versions are 7.4 and 8.x.
 
 ```bash
 composer require componenta/cqrs-transport-console
@@ -14,6 +14,8 @@ The package targets the transport v5 worker contract. `WorkerCommand` builds a f
 - `TransportRegistryInterface`;
 - `CommandMetadataProviderInterface` (defaults to `ReflectionCommandMetadataProvider`);
 - optional `LoggerInterface`.
+
+When upgrading direct constructor calls from 2.x, pass `contextSerializer` before `transports`. Use `metadata:` for the command metadata provider.
 
 The Componenta Composer plugin loads the provider automatically. For a manual provider list, load it after `componenta/cqrs`, `componenta/cqrs-transport`, and `componenta/app-console`:
 
@@ -29,7 +31,9 @@ The command argument is the **logical transport name**. `WorkerCommand` resolves
 
 The transport package supplies the default `OperationContextSerializerInterface`. Applications may replace it with an allowlisted serializer when operation attributes such as tenant, trace, or locale context must cross the async boundary.
 
-`--time-limit` measures elapsed runtime with PHP's monotonic high-resolution clock, including the fractional-second component, so wall-clock adjustments and second boundaries do not prematurely expire the limit. Limits are checked between deliveries; they do not interrupt an active command or guarantee a hard deadline during blocking transport calls or idle sleep. A stop signal received during an empty poll skips the subsequent idle sleep; an active delivery still finishes its disposition. Command, time, memory, and idle-sleep limits are all non-negative integer options.
+`--time-limit` measures elapsed runtime with PHP's monotonic high-resolution clock and accounts for fractional seconds. A failure to read that clock ends the command with a runtime error. Limits are checked between deliveries, and a blocking transport call or idle sleep can extend the time to exit. A stop signal received during an empty poll skips the subsequent idle sleep, and an active delivery finishes its disposition. Command, time, memory, and idle-sleep limits accept non-negative decimal integers, including leading zeros.
+
+The worker suspends PHP's execution time limit while it runs and restores the previous setting on exit.
 
 Install the package only when the transport registry and command serializer are configured. It intentionally has no default queue or command serializer policy.
 

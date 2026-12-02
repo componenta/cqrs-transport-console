@@ -15,6 +15,7 @@ use InvalidArgumentException;
 use Override;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Command\SignalableCommandInterface;
@@ -86,8 +87,6 @@ final class WorkerCommand extends Command implements SignalableCommandInterface
     #[Override]
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        set_time_limit(0);
-
         $io = new SymfonyStyle($input, $output);
 
         $transportName = $input->getArgument('transport');
@@ -128,75 +127,95 @@ final class WorkerCommand extends Command implements SignalableCommandInterface
             return Command::FAILURE;
         }
 
-        $transport = $this->transports->get($transportName);
-
-        $this->worker = new CommandWorker(
-            bus: $this->bus,
-            serializer: $this->serializer,
-            contextSerializer: $this->contextSerializer,
-            transport: $transport,
-            transportName: $transportName,
-            metadata: $this->metadata,
-            logger: $this->logger,
-        );
-
-        $io->success("Worker started for transport '{$transportName}'");
-
-        if ($limit !== null) {
-            $io->info("Limit: {$limit} commands");
-        }
-        if ($timeLimit !== null) {
-            $io->info("Time limit: {$timeLimit} seconds");
-        }
-        if ($memoryLimit !== null) {
-            $io->info('Memory limit: ' . ($memoryLimit / 1024 / 1024) . ' MB');
+        $maxExecutionTime = (int) ini_get('max_execution_time');
+        if ($maxExecutionTime !== 0) {
+            set_time_limit(0);
         }
 
-        $startTime = hrtime();
-        $processed = 0;
+        try {
+            $transport = $this->transports->get($transportName);
 
-        while (true) {
-            $worker = $this->activeWorker();
+            $this->worker = new CommandWorker(
+                bus: $this->bus,
+                serializer: $this->serializer,
+                contextSerializer: $this->contextSerializer,
+                transport: $transport,
+                transportName: $transportName,
+                metadata: $this->metadata,
+                logger: $this->logger,
+            );
 
-            if ($worker === null) {
-                $io->info('Worker stopped by signal');
-                break;
+            $io->success("Worker started for transport '{$transportName}'");
+
+            if ($limit !== null) {
+                $io->info("Limit: {$limit} commands");
             }
-
-            if ($limit !== null && $processed >= $limit) {
-                $io->info("Limit reached: $processed commands");
-                break;
-            }
-
             if ($timeLimit !== null) {
-                $now = hrtime();
-                $elapsedSeconds = $now[0] - $startTime[0]
-                    - (int) ($now[1] < $startTime[1]);
+                $io->info("Time limit: {$timeLimit} seconds");
+            }
+            if ($memoryLimit !== null) {
+                $io->info('Memory limit: ' . ($memoryLimit / 1024 / 1024) . ' MB');
+            }
 
-                if ($elapsedSeconds >= $timeLimit) {
-                    $io->info("Time limit reached: $timeLimit seconds");
+            $startTime = $timeLimit === null ? null : self::monotonicTime();
+            $processed = 0;
+
+            while (true) {
+                $worker = $this->activeWorker();
+
+                if ($worker === null) {
+                    $io->info('Worker stopped by signal');
                     break;
                 }
-            }
 
-            if ($memoryLimit !== null && memory_get_usage(true) >= $memoryLimit) {
-                $io->info('Memory limit reached: ' . round(memory_get_usage(true) / 1024 / 1024) . ' MB');
-                break;
-            }
-
-            if ($worker->processOne()) {
-                ++$processed;
-                if ($output->isVerbose()) {
-                    $io->writeln("Processed: $processed");
+                if ($limit !== null && $processed >= $limit) {
+                    $io->info("Limit reached: $processed commands");
+                    break;
                 }
-            } elseif ($this->activeWorker() !== null) {
-                sleep($sleep);
+
+                if ($timeLimit !== null && $startTime !== null) {
+                    $elapsedSeconds = intdiv(self::monotonicTime() - $startTime, 1_000_000_000);
+
+                    if ($elapsedSeconds >= $timeLimit) {
+                        $io->info("Time limit reached: $timeLimit seconds");
+                        break;
+                    }
+                }
+
+                if ($memoryLimit !== null && memory_get_usage(true) >= $memoryLimit) {
+                    $io->info('Memory limit reached: ' . round(memory_get_usage(true) / 1024 / 1024) . ' MB');
+                    break;
+                }
+
+                if ($worker->processOne()) {
+                    ++$processed;
+                    if ($output->isVerbose()) {
+                        $io->writeln("Processed: $processed");
+                    }
+                } elseif ($this->activeWorker() !== null) {
+                    sleep($sleep);
+                }
+            }
+
+            $io->success("Worker finished. Processed: {$processed} commands");
+
+            return Command::SUCCESS;
+        } finally {
+            $this->worker = null;
+            if ($maxExecutionTime !== 0) {
+                set_time_limit($maxExecutionTime);
             }
         }
+    }
 
-        $io->success("Worker finished. Processed: {$processed} commands");
+    private static function monotonicTime(): int
+    {
+        $time = hrtime(true);
+        if (!is_int($time)) {
+            throw new RuntimeException('Unable to read the monotonic worker clock.');
+        }
 
-        return Command::SUCCESS;
+        return $time;
     }
 
     private static function nonNegativeInteger(
@@ -215,7 +234,10 @@ final class WorkerCommand extends Command implements SignalableCommandInterface
         if (is_int($value)) {
             $integer = $value;
         } elseif (is_string($value) && preg_match('/^-?[0-9]+$/D', $value) === 1) {
-            $integer = filter_var($value, FILTER_VALIDATE_INT);
+            $negative = $value[0] === '-';
+            $digits = ltrim($negative ? substr($value, 1) : $value, '0');
+            $decimal = ($negative ? '-' : '') . ($digits === '' ? '0' : $digits);
+            $integer = filter_var($decimal, FILTER_VALIDATE_INT);
 
             if ($integer === false) {
                 throw new InvalidArgumentException(sprintf(
