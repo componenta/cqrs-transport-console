@@ -157,7 +157,7 @@ final class WorkerCommand extends Command implements SignalableCommandInterface
                 $io->info('Memory limit: ' . ($memoryLimit / 1024 / 1024) . ' MB');
             }
 
-            $startTime = $timeLimit === null ? null : self::monotonicTime();
+            $startTime = $timeLimit === null ? 0 : self::monotonicTime();
             $processed = 0;
 
             while (true) {
@@ -173,7 +173,7 @@ final class WorkerCommand extends Command implements SignalableCommandInterface
                     break;
                 }
 
-                if ($timeLimit !== null && $startTime !== null) {
+                if ($timeLimit !== null) {
                     $elapsedSeconds = intdiv(self::monotonicTime() - $startTime, 1_000_000_000);
 
                     if ($elapsedSeconds >= $timeLimit) {
